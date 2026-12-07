@@ -150,77 +150,7 @@ jobs:
           $core = Join-Path $extracted 'nekobox_core.exe'
           $version = & $core version
           $version | Out-Host
-          if ($LASTEXITCODE -ne 0 -or -not ($version -match '^sing-box version 1\.14\.8
-            throw 'The extracted runtime did not report official sing-box 1.14.8'
-          }
-          $fixture = Get-Content 'test/generated-legacy-profile.json' -Raw
-          $migrated = $fixture | & $core nekoray-migrate
-          if ($LASTEXITCODE -ne 0) { throw 'Legacy configuration conversion failed on Windows' }
-          $migrated | & $core --disable-color check -c stdin
-          if ($LASTEXITCODE -ne 0) { throw 'The extracted runtime rejected the converted configuration' }
-
-          $gui = Start-Process (Join-Path $extracted 'nekobox.exe') -WorkingDirectory $extracted -ArgumentList '-many' -PassThru
-          $childId = $null
-          try {
-            $ready = $false
-            for ($attempt = 0; $attempt -lt 45; $attempt++) {
-              Start-Sleep -Seconds 1
-              $gui.Refresh()
-              if ($gui.HasExited) { throw "The extracted Qt GUI exited early: $($gui.ExitCode)" }
-              $child = Get-CimInstance Win32_Process -Filter "ParentProcessId = $($gui.Id) AND Name = 'nekobox_core.exe'" | Select-Object -First 1
-              if ($child) {
-                $childId = $child.ProcessId
-                $listener = Get-NetTCPConnection -OwningProcess $childId -State Listen -ErrorAction SilentlyContinue |
-                  Where-Object LocalAddress -EQ '127.0.0.1' | Select-Object -First 1
-                if ($listener) {
-                  $probe = [System.Net.Sockets.TcpClient]::new()
-                  try { $probe.Connect('127.0.0.1', $listener.LocalPort); $ready = $true }
-                  finally { $probe.Dispose() }
-                  break
-                }
-              }
-            }
-            if (-not $ready) { throw 'The extracted GUI did not start its local sing-box RPC listener' }
-            Write-Host 'PASS: extracted Qt GUI launched, started one sing-box core, and its loopback RPC port responded.'
-          } finally {
-            if ($childId) { Stop-Process -Id $childId -ErrorAction SilentlyContinue }
-            Stop-Process -Id $gui.Id -ErrorAction SilentlyContinue
-          }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows-portable-release-assets
-          path: release-assets/
-          if-no-files-found: error
-
-  publish:
-    needs: portable
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: windows-portable-release-assets
-          path: release-assets
-      - name: Publish the authorized test pre-release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          (cd release-assets && sha256sum --check SHA256SUMS.txt)
-          cat > release-notes.md <<'EOF'
-          Windows 10 / 11 x64 绿色测试版。下载 ZIP，解压到一个新的可写目录，双击 nekobox.exe。请勿覆盖旧版。
-
-          - Qt GUI + 官方 sing-box 1.14.8 单内核。不附带 Xray 或安装器。
-          - CI 在 Windows 上解压 ZIP 并验证了 GUI 启动、单内核进程及本地 RPC，另验了旧配置转换。
-          - 未签名；真实订阅、系统代理和管理员 TUN 仍需实机验收。可使用 SHA256SUMS.txt 核对 ZIP。
-          EOF
-          gh release create "$RELEASE_TAG" "release-assets/$BUNDLE_NAME.zip" release-assets/SHA256SUMS.txt \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --draft \
-            --title "NekoRay $RELEASE_TAG · Windows x64 绿色版" --notes-file release-notes.md
-          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false
-          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url,isDraft,isPrerelease,assets
-)) {
+          if ($LASTEXITCODE -ne 0 -or -not ($version -contains 'sing-box version 1.14.8')) {
             throw 'The extracted runtime did not report official sing-box 1.14.8'
           }
           $fixture = Get-Content 'test/generated-legacy-profile.json' -Raw
