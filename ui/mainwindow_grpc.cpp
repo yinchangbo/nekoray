@@ -26,6 +26,7 @@ std::list<std::shared_ptr<NekoGui_sys::ExternalProcess>> CreateExtCFromExtR(cons
         extC->program = extR->program;
         extC->arguments = extR->arguments;
         extC->env = extR->env;
+        extC->standard_input = extR->standard_input;
         l.emplace_back(extC);
         //
         if (start) extC->Start();

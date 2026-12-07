@@ -22,6 +22,7 @@ namespace NekoGui_fmt {
         //
         QString error;
         QString config_export;
+        QByteArray standard_input;
     };
 
     class AbstractBean : public JsonStore {

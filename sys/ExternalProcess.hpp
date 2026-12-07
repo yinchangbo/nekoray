@@ -10,6 +10,7 @@ namespace NekoGui_sys {
         QString program;
         QStringList arguments;
         QStringList env;
+        QByteArray standard_input;
 
         bool managed = true; // MW_dialog_message
 

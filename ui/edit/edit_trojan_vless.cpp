@@ -21,15 +21,18 @@ void EditTrojanVLESS::onStart(std::shared_ptr<NekoGui::ProxyEntity> _ent) {
     if (bean->proxy_type != NekoGui_fmt::TrojanVLESSBean::proxy_VLESS) {
         ui->flow->hide();
         ui->flow_l->hide();
+        ui->reality_use_xray->hide();
     }
     ui->password->setText(bean->password);
     ui->flow->addItems(Preset::SingBox::Flows);
     ui->flow->setCurrentText(bean->flow);
+    ui->reality_use_xray->setChecked(bean->reality_use_xray);
 }
 
 bool EditTrojanVLESS::onEnd() {
     auto bean = this->ent->TrojanVLESSBean();
     bean->password = ui->password->text();
     bean->flow = ui->flow->currentText();
+    bean->reality_use_xray = bean->proxy_type == NekoGui_fmt::TrojanVLESSBean::proxy_VLESS && ui->reality_use_xray->isChecked();
     return true;
 }

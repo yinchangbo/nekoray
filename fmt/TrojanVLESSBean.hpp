@@ -12,6 +12,7 @@ namespace NekoGui_fmt {
 
         QString password = "";
         QString flow = "";
+        bool reality_use_xray = false;
 
         std::shared_ptr<V2rayStreamSettings> stream = std::make_shared<V2rayStreamSettings>();
 
@@ -19,12 +20,17 @@ namespace NekoGui_fmt {
             proxy_type = _proxy_type;
             _add(new configItem("pass", &password, itemType::string));
             _add(new configItem("flow", &flow, itemType::string));
+            _add(new configItem("reality_use_xray", &reality_use_xray, itemType::boolean));
             _add(new configItem("stream", dynamic_cast<JsonStore *>(stream.get()), itemType::jsonStore));
         };
 
         QString DisplayType() override { return proxy_type == proxy_VLESS ? "VLESS" : "Trojan"; };
 
         CoreObjOutboundBuildResult BuildCoreObjSingBox() override;
+
+        int NeedExternal(bool isFirstProfile) override;
+        QString DisplayCoreType() override;
+        ExternalBuildResult BuildExternal(int mapping_port, int socks_port, int external_stat) override;
 
         bool TryParseLink(const QString &link);
 

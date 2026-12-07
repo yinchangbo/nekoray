@@ -1,5 +1,6 @@
 #include "db/ProxyEntity.hpp"
 #include "fmt/includes.h"
+#include "fmt/XrayRealityConfig.hpp"
 
 #include <QUrlQuery>
 
@@ -73,6 +74,8 @@ namespace NekoGui_fmt {
         stream->alpn = GetQueryValue(query, "alpn");
         if (!query.queryItemValue("allowInsecure").isEmpty()) stream->allow_insecure = true;
         stream->reality_pbk = GetQueryValue(query, "pbk", "");
+        reality_use_xray = proxy_type == proxy_VLESS && !stream->reality_pbk.trimmed().isEmpty() &&
+                           RealityMLKEMFlag(GetQueryValue(query, "support-x25519mlkem768"));
         stream->reality_sid = GetQueryValue(query, "sid", "");
         stream->reality_spx = GetQueryValue(query, "spx", "");
         stream->utlsFingerprint = GetQueryValue(query, "fp", "");

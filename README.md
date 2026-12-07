@@ -59,6 +59,15 @@ https://matsuridayo.github.io
 - Custom Config
 - Custom Core
 
+### VLESS REALITY / ML-KEM 兼容模式
+
+Windows / Linux x64 构建附带经 SHA-256 校验的 [Xray-core v26.11.9](https://github.com/XTLS/Xray-core/releases/tag/v26.11.9)。这是额外的 REALITY 后端，不是替换 `nekobox_core`：普通节点仍使用原有内核。
+
+- 重新导入带有 `support-x25519mlkem768=true` 的 VLESS REALITY 链接或 Clash YAML，或在已保存的 VLESS 节点勾选 **Use Xray for REALITY (ML-KEM)**。
+- 此模式限于标准 VLESS REALITY raw TCP（含 Vision），固定使用支持 ML-KEM 的 Chrome 指纹，保留 UUID、SNI、pbk、sid 和 flow。Xray 仅在本机监听，通过 NekoRay 的映射端口连接节点；配置经 stdin 传入，不写临时配置文件。
+- 如未随包附带 Xray，或需要使用自己验证过的更新版本，在基本设置的额外内核里给 `xray` 指定可执行文件。没有 Xray 时会明确报错，不会静默回退到旧握手。
+- sing-box 专用 outbound override 和 `packetaddr` 不适用于该模式。其他传输继续使用原内核，或使用适合该配置的自定义内核。
+
 ## 订阅 / Subscription
 
 - Raw: some widely used formats (like Shadowsocks, Clash and v2rayN)

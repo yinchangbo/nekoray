@@ -44,6 +44,9 @@ namespace NekoGui_fmt {
 
         if (security == "reality") {
             query.addQueryItem("pbk", stream->reality_pbk);
+            if (proxy_type == proxy_VLESS && reality_use_xray) {
+                query.addQueryItem("support-x25519mlkem768", "true");
+            }
             if (!stream->reality_sid.isEmpty()) query.addQueryItem("sid", stream->reality_sid);
             if (!stream->reality_spx.isEmpty()) query.addQueryItem("spx", stream->reality_spx);
         }

@@ -52,7 +52,14 @@ namespace NekoGui_sys {
             MW_show_log_ext(tag, "External core starting: " + env.join(" ") + " " + program + " " + arguments.join(" "));
         }
 
-        QProcess::setEnvironment(env);
+        if (!standard_input.isEmpty()) {
+            connect(this, &QProcess::started, this, [this] {
+                QProcess::write(standard_input);
+                standard_input.clear();
+                QProcess::closeWriteChannel();
+            });
+        }
+        if (standard_input.isEmpty() || !env.isEmpty()) QProcess::setEnvironment(env);
         QProcess::start(program, arguments);
     }
 

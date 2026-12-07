@@ -1,5 +1,9 @@
 #include "db/ProxyEntity.hpp"
 #include "fmt/includes.h"
+#include "fmt/XrayRealityConfig.hpp"
+
+#include <QCoreApplication>
+#include <QJsonDocument>
 
 #include <QFile>
 #include <QDir>
@@ -57,6 +61,49 @@ namespace NekoGui_fmt {
             // external core support
             return extCore();
         }
+    }
+
+    int TrojanVLESSBean::NeedExternal(bool) {
+        return proxy_type == proxy_VLESS && reality_use_xray ? 1 : 0;
+    }
+
+    QString TrojanVLESSBean::DisplayCoreType() {
+        return NeedExternal(true) ? QStringLiteral("Xray (REALITY)") : AbstractBean::DisplayCoreType();
+    }
+
+    ExternalBuildResult TrojanVLESSBean::BuildExternal(int mapping_port, int socks_port, int external_stat) {
+        ExternalBuildResult result;
+        result.program = NekoGui::dataStore->extraCore->Get("xray");
+        if (result.program.isEmpty()) {
+#ifdef Q_OS_WIN
+            const auto binary = QStringLiteral("/xray.exe");
+#else
+            const auto binary = QStringLiteral("/xray");
+#endif
+            const QFileInfo bundled(QCoreApplication::applicationDirPath() + binary);
+            if (bundled.isFile() && bundled.isExecutable()) result.program = bundled.absoluteFilePath();
+        }
+        if (external_stat != 1 || stream->security != "tls" || stream->reality_pbk.trimmed().isEmpty() ||
+            stream->sni.trimmed().isEmpty() || password.isEmpty()) {
+            result.error = QObject::tr("Xray REALITY requires a VLESS UUID, SNI and REALITY public key.");
+            return result;
+        }
+        if ((stream->network != "tcp" && stream->network != "raw") ||
+            (!stream->header_type.isEmpty() && stream->header_type != "none")) {
+            result.error = QObject::tr("Xray REALITY currently supports raw TCP without an HTTP header.");
+            return result;
+        }
+        if (!custom_outbound.trimmed().isEmpty() || stream->packet_encoding == "packetaddr") {
+            result.error = QObject::tr("Xray REALITY does not support sing-box outbound overrides or packetaddr.");
+            return result;
+        }
+        const auto config = BuildXrayRealityConfig(mapping_port, socks_port, password, flow,
+                                                  stream->sni.trimmed(), stream->reality_pbk.trimmed(),
+                                                  stream->reality_sid.split(',').first().trimmed(),
+                                                  stream->reality_spx);
+        result.arguments = QStringList{"run", "-format", "json", "-c", "stdin:"};
+        result.standard_input = QJsonDocument(config).toJson(QJsonDocument::Compact);
+        return result;
     }
 
     int CustomBean::NeedExternal(bool isFirstProfile) {

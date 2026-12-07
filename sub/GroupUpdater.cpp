@@ -329,6 +329,10 @@ namespace NekoGui_sub {
                     if (reality.IsMap()) {
                         bean->stream->reality_pbk = Node2QString(reality["public-key"]);
                         bean->stream->reality_sid = Node2QString(reality["short-id"]);
+                        bean->reality_use_xray = type == "vless" &&
+                                                 !bean->stream->reality_pbk.trimmed().isEmpty() &&
+                                                 ((reality["support-x25519mlkem768"] && Node2Bool(reality["support-x25519mlkem768"])) ||
+                                                  (proxy["support-x25519mlkem768"] && Node2Bool(proxy["support-x25519mlkem768"])));
                     }
                 } else if (type == "vmess") {
                     needFix = true;

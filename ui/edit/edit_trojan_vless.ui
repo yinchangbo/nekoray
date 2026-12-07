@@ -40,6 +40,13 @@
      </item>
     </widget>
    </item>
+   <item row="2" column="0" colspan="2">
+    <widget class="QCheckBox" name="reality_use_xray">
+     <property name="text">
+      <string>Use Xray for REALITY (ML-KEM)</string>
+     </property>
+    </widget>
+   </item>
   </layout>
  </widget>
  <customwidgets>

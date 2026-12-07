@@ -25,3 +25,8 @@ popd
 pushd go/cmd/nekobox_core
 go build -v -o $DEST -trimpath -ldflags "-w -s -X github.com/matsuridayo/libneko/neko_common.Version_neko=$version_standalone" -tags "with_clash_api,with_gvisor,with_quic,with_wireguard,with_utls,with_ech"
 popd
+
+#### Optional REALITY backend (bundled for published x64 builds) ####
+if [ "$GOARCH" == "amd64" ]; then
+  ./libs/get_xray_reality.sh "$GOOS" "$GOARCH" "$DEST"
+fi

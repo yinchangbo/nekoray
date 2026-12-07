@@ -1,0 +1,49 @@
+name: REALITY ML-KEM compatibility
+
+on:
+  push:
+    paths:
+      - 'fmt/**'
+      - 'db/ConfigBuilder.cpp'
+      - 'sub/GroupUpdater.cpp'
+      - 'sys/ExternalProcess.*'
+      - 'ui/**'
+      - 'libs/get_xray_reality.sh'
+      - 'test/reality_*'
+      - '.github/workflows/reality-compatibility.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.0'
+          cache: false
+      - name: Install test dependencies
+        run: sudo apt-get update && sudo apt-get install -y qtbase5-dev libyaml-cpp-dev
+      - name: Check modified Qt sources
+        run: |
+          mkdir -p test-build
+          for ui in ui/edit/edit_trojan_vless.ui ui/mainwindow.ui ui/dialog_basic_settings.ui 3rdparty/qv2ray/v2/ui/widgets/editors/w_JsonEditor.ui; do
+            uic "$ui" -o "test-build/ui_$(basename "$ui" .ui).h"
+          done
+          g++ -std=c++17 -fPIC -DNKR_NO_GRPC -DNKR_NO_QHOTKEY -I. -Itest-build \
+            $(pkg-config --cflags Qt5Widgets Qt5Network) -fsyntax-only \
+            fmt/Bean2External.cpp fmt/Link2Bean.cpp fmt/Bean2Link.cpp sub/GroupUpdater.cpp \
+            db/ConfigBuilder.cpp sys/ExternalProcess.cpp ui/edit/edit_trojan_vless.cpp \
+            ui/dialog_basic_settings.cpp ui/mainwindow_grpc.cpp
+      - name: Verify official Xray packages and test handshake
+        run: |
+          ./libs/get_xray_reality.sh linux amd64 test-build/linux
+          ./libs/get_xray_reality.sh windows amd64 test-build/windows
+          g++ -std=c++17 -fPIC -I. test/reality_xray_config.cpp \
+            $(pkg-config --cflags --libs Qt5Core) -o test-build/reality-config
+          go build -o test-build/reality-cover test/reality_cover.go
+          python3 test/reality_xray_integration.py \
+            test-build/linux/xray test-build/reality-config test-build/reality-cover
