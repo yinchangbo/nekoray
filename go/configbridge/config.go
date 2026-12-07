@@ -223,6 +223,7 @@ func migrate(cfg obj) error {
 			if r == nil {
 				return nil, fmt.Errorf("routing rule must be an object")
 			}
+			var familyFilter int
 			if !isDNS {
 				switch blocked[str(r["outbound"])] {
 				case "block":
@@ -240,8 +241,15 @@ func migrate(cfg obj) error {
 					delete(r, "server")
 					r["action"] = "predefined"
 					r["rcode"] = "NOERROR"
-				} else if s := dnsStrategies[str(r["server"])]; s != "" && r["strategy"] == nil {
-					r["strategy"] = s
+				} else if st := dnsStrategies[str(r["server"])]; r["strategy"] == nil {
+					// Mixing a legacy per-rule strategy with query_type is rejected by 1.14.
+					// The "only" modes can instead return empty answers for the other family.
+					switch st {
+					case "ipv4_only":
+						familyFilter = 28 // AAAA
+					case "ipv6_only":
+						familyFilter = 1 // A
+					}
 				}
 			}
 			var extra []any
@@ -297,6 +305,24 @@ func migrate(cfg obj) error {
 				}
 				action["rules"] = parts
 				r = action
+			}
+			if familyFilter != 0 {
+				condition := obj{}
+				for k, v := range r {
+					switch k {
+					case "action", "server", "strategy", "disable_cache", "rewrite_ttl", "client_subnet":
+					default:
+						condition[k] = v
+					}
+				}
+				if len(condition) == 0 {
+					result = append(result, obj{"query_type": familyFilter, "action": "predefined", "rcode": "NOERROR"})
+				} else {
+					result = append(result, obj{
+						"type": "logical", "mode": "and", "action": "predefined", "rcode": "NOERROR",
+						"rules": []any{condition, obj{"query_type": familyFilter}},
+					})
+				}
 			}
 			result = append(result, r)
 		}

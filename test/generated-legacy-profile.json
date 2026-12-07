@@ -9,11 +9,11 @@
   ],
   "dns": {
     "servers": [
-      {"tag":"dns-remote","address":"https://dns.google/dns-query","detour":"proxy","address_resolver":"dns-local"},
+      {"tag":"dns-remote","address":"https://dns.google/dns-query","detour":"proxy","address_resolver":"dns-local","strategy":"prefer_ipv4"},
       {"tag":"dns-direct","address":"https://doh.pub/dns-query","detour":"direct","address_resolver":"dns-local"},
       {"tag":"dns-block","address":"rcode://success"},{"tag":"dns-local","address":"local","detour":"direct"}
     ],
-    "rules":[{"outbound":"any","server":"dns-direct"},{"query_type":[32,33],"server":"dns-block"}],
+    "rules":[{"outbound":"any","server":"dns-direct"},{"query_type":[32,33],"server":"dns-block"},{"domain":["example.com"],"server":"dns-remote"}],
     "independent_cache": true
   },
   "route": {"final":"proxy","geoip":{"path":"old.db"},"geosite":{"path":"old.db"},

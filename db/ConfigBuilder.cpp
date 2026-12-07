@@ -710,11 +710,6 @@ namespace NekoGui {
             {"auto_detect_interface", dataStore->spmode_vpn},
         };
         if (!status->forTest) routeObj["final"] = dataStore->routing->def_outbound;
-        if (status->forExport) {
-            routeObj.remove("geoip");
-            routeObj.remove("geosite");
-            routeObj.remove("auto_detect_interface");
-        }
         status->result->coreConfig.insert("route", routeObj);
 
         // experimental
