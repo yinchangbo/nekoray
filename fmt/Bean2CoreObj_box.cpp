@@ -182,7 +182,8 @@ namespace NekoGui_fmt {
         if (!sni.isEmpty()) tls["server_name"] = sni;
         if (!certificate.isEmpty()) tls["certificate"] = certificate;
         QJsonObject headers;
-        for (const auto &line : extra_headers.split('\n', Qt::SkipEmptyParts)) {
+        for (const auto &line : extra_headers.split('\n')) {
+            if (line.trimmed().isEmpty()) continue;
             auto colon = line.indexOf(':');
             if (colon <= 0) {
                 result.error = QObject::tr("Naive extra headers must be in Name: Value format.");
