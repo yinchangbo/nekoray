@@ -47,3 +47,14 @@ jobs:
           go build -o test-build/reality-cover test/reality_cover.go
           python3 test/reality_xray_integration.py \
             test-build/linux/xray test-build/reality-config test-build/reality-cover
+      - name: Test through the existing NekoBox routing core
+        env:
+          GOTOOLCHAIN: go1.23.3
+          GOOS: linux
+          GOARCH: amd64
+        run: |
+          ./libs/get_source.sh
+          ./libs/build_go.sh
+          python3 test/reality_xray_integration.py \
+            deployment/linux64/xray test-build/reality-config test-build/reality-cover \
+            deployment/linux64/nekobox_core

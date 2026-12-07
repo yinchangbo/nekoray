@@ -1,6 +1,6 @@
 """Smoke-test generated Qt config with Xray and disposable localhost fixtures.
 
-Usage: python3 test/reality_xray_integration.py PATH_TO_XRAY PATH_TO_CONFIG_GENERATOR PATH_TO_COVER_SERVER
+Usage: python3 test/reality_xray_integration.py PATH_TO_XRAY PATH_TO_CONFIG_GENERATOR PATH_TO_COVER_SERVER [PATH_TO_NEKOBOX_CORE]
 Requires curl and OpenSSL (for the temporary certificate).
 """
 from contextlib import ExitStack
@@ -144,7 +144,7 @@ def request(port, endpoint):
                   capture_output=True, text=True)
 
 
-def main(xray, generate, cover_server):
+def main(xray, generate, cover_server, nekobox_core=None):
     with ExitStack() as stack:
         tmp = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         cert, key = tmp / "cover.crt", tmp / "cover.key"
@@ -190,6 +190,32 @@ def main(xray, generate, cover_server):
                     assert 4588 in relay.shares.get(timeout=1), "X25519MLKEM768 key share missing"
                 else:
                     assert result.returncode != 0 and result.stdout != "204", result.stdout
+        if nekobox_core:
+            with ExitStack() as route_stack:
+                socks, mapping_port, gui_port = [unused_port() for _ in range(3)]
+                cfg = sp.check_output([generate, str(mapping_port), str(socks), public, SID])
+                sidecar = launch(route_stack, cmd, cfg)
+                wait_local(sidecar, socks)
+                # Mirror the desktop's mixed ingress, sidecar SOCKS outbound, and direct mapping.
+                config = {
+                    "inbounds": [
+                        {"type": "mixed", "tag": "mixed-in", "listen": HOST, "listen_port": gui_port},
+                        {"type": "direct", "tag": "proxy-mapping", "listen": HOST, "listen_port": mapping_port,
+                         "override_address": HOST, "override_port": mapping},
+                    ],
+                    "outbounds": [
+                        {"type": "socks", "tag": "proxy", "server": HOST, "server_port": socks},
+                        {"type": "direct", "tag": "direct"},
+                    ],
+                    "route": {"rules": [{"inbound": ["proxy-mapping"], "outbound": "direct"}], "final": "proxy"},
+                }
+                config_path = tmp / "nekobox.json"
+                config_path.write_text(json.dumps(config))
+                core = launch(route_stack, [nekobox_core, "run", "-c", str(config_path)])
+                wait_local(core, gui_port)
+                result = request(gui_port, endpoint)
+                assert result.returncode == 0 and result.stdout == "204", (result.stdout, result.stderr)
+            print("PASS: existing NekoBox ingress and direct mapping route through Xray and return HTTP 204.")
         print("PASS: ClientHello sends X25519MLKEM768 (4588); REALITY returns HTTP 204; wrong short ID is rejected.")
 
 
