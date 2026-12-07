@@ -1,0 +1,292 @@
+name: Windows x64 portable test release
+
+on:
+  push:
+    branches: ['release/windows-v4.0.2-test.1']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-portable-v4.0.2-test.1
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: v4.0.2-test.1
+  BUNDLE_NAME: NekoRay-v4.0.2-test.1-windows-x64-portable
+
+jobs:
+  core:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache: false
+      - name: Build the Windows sing-box core and public assets
+        env:
+          GOOS: windows
+          GOARCH: amd64
+        run: |
+          ./libs/get_source.sh
+          ./libs/build_go.sh
+          ./libs/build_public_res.sh
+          test -s deployment/windows64/nekobox_core.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portable-core-and-data
+          path: |
+            deployment/windows64/
+            deployment/public_res/
+          if-no-files-found: error
+
+  gui:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Set up pinned CMake and Ninja
+        run: python -m pip install cmake==3.31.6 ninja==1.11.1.4
+      - name: Fetch the existing project's Qt 6.7.2 SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir qtsdk
+          curl --fail --location --retry 3 \
+            https://github.com/MatsuriDayo/nekoray_qt_runtime/releases/download/20220503/Qt6.7.2-Windows-x86_64-VS2022-17.10.3-20240621.7z \
+            -o qtsdk/sdk.7z
+          7z x -y -oqtsdk qtsdk/sdk.7z
+          qt_tool="$(find "$PWD/qtsdk" -type f -iname windeployqt.exe -print -quit)"
+          test -n "$qt_tool"
+          qt_bin="$(dirname "$qt_tool")"
+          printf 'NEKO_QT_BIN=%s\n' "$(cygpath -w "$qt_bin")" >> "$GITHUB_ENV"
+      - name: Build dependencies and the real Qt desktop application
+        shell: bash
+        env:
+          CC: cl.exe
+          CXX: cl.exe
+        run: |
+          set -euo pipefail
+          ./libs/build_deps_all.sh
+          qt_bin="$(cygpath -u "$NEKO_QT_BIN")"
+          export PATH="$qt_bin:$PATH"
+          qt_prefix="$(cygpath -m "$(dirname "$qt_bin")")"
+          cmake -S . -B build -GNinja -DQT_VERSION_MAJOR=6 \
+            "-DCMAKE_PREFIX_PATH=$qt_prefix" -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel 3
+      - name: Stage app-local runtime and Qt plugins
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Path gui-stage | Out-Null
+          Copy-Item build/nekobox.exe gui-stage/
+          & (Join-Path $env:NEKO_QT_BIN windeployqt.exe) --release --no-compiler-runtime --no-translations --dir "$PWD/gui-stage" "$PWD/gui-stage/nekobox.exe"
+          if ($LASTEXITCODE -ne 0) { throw "windeployqt failed: $LASTEXITCODE" }
+          Get-ChildItem -LiteralPath $env:NEKO_QT_BIN -File |
+            Where-Object { $_.Name -match '^lib(crypto|ssl)-3.*\.dll$' } |
+            Copy-Item -Destination gui-stage/
+          $crt = Get-ChildItem -LiteralPath (Join-Path $env:VCToolsRedistDir x64) -Directory |
+            Where-Object Name -Match '^Microsoft\.VC\d+\.CRT$' | Select-Object -First 1
+          if (-not $crt) { throw 'x64 MSVC app-local runtime not found' }
+          Copy-Item (Join-Path $crt.FullName '*.dll') gui-stage/
+          foreach ($file in @('nekobox.exe', 'Qt6Core.dll', 'platforms/qwindows.dll', 'msvcp140.dll', 'vcruntime140.dll')) {
+            if (-not (Test-Path (Join-Path gui-stage $file))) { throw "Missing staged file: $file" }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portable-qt-gui
+          path: gui-stage/
+          if-no-files-found: error
+
+  portable:
+    needs: [core, gui]
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: portable-core-and-data
+          path: inputs
+      - uses: actions/download-artifact@v4
+        with:
+          name: portable-qt-gui
+          path: inputs/gui
+      - name: Assemble the portable ZIP and verify the extracted application
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bundle = Join-Path "$PWD/staging" $env:BUNDLE_NAME
+          New-Item -Path $bundle -ItemType Directory -Force | Out-Null
+          Copy-Item 'inputs/gui/*' $bundle -Recurse
+          Copy-Item 'inputs/windows64/*' $bundle -Recurse
+          Copy-Item 'inputs/public_res/*' $bundle -Recurse
+          Copy-Item LICENSE $bundle
+          @'
+          Windows 10 / 11 x64 portable test build. Extract the entire ZIP to a new writable folder and run nekobox.exe.
+          This archive contains the Qt GUI and one upstream sing-box 1.14.8 core. No installer and no Xray.
+          This test build is unsigned. Test with a fresh folder rather than replacing an existing installation.
+          '@ | Set-Content (Join-Path $bundle README-PORTABLE.txt) -Encoding utf8
+          if (Get-ChildItem $bundle -Filter '*xray*.exe' -Recurse) { throw 'Unexpected second core in portable bundle' }
+
+          New-Item -Path release-assets -ItemType Directory | Out-Null
+          $archive = Join-Path "$PWD/release-assets" "$env:BUNDLE_NAME.zip"
+          Compress-Archive -Path $bundle -DestinationPath $archive
+          $digest = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$digest  $env:BUNDLE_NAME.zip" | Set-Content release-assets/SHA256SUMS.txt -Encoding ascii
+          Expand-Archive $archive "$PWD/extracted"
+          $extracted = Join-Path "$PWD/extracted" $env:BUNDLE_NAME
+          foreach ($file in @('nekobox.exe', 'nekobox_core.exe', 'Qt6Core.dll', 'platforms/qwindows.dll', 'msvcp140.dll')) {
+            if (-not (Test-Path (Join-Path $extracted $file))) { throw "Missing packaged file: $file" }
+          }
+
+          $core = Join-Path $extracted 'nekobox_core.exe'
+          $version = & $core version
+          $version | Out-Host
+          if ($LASTEXITCODE -ne 0 -or -not ($version -match '^sing-box version 1\.14\.8
+            throw 'The extracted runtime did not report official sing-box 1.14.8'
+          }
+          $fixture = Get-Content 'test/generated-legacy-profile.json' -Raw
+          $migrated = $fixture | & $core nekoray-migrate
+          if ($LASTEXITCODE -ne 0) { throw 'Legacy configuration conversion failed on Windows' }
+          $migrated | & $core --disable-color check -c stdin
+          if ($LASTEXITCODE -ne 0) { throw 'The extracted runtime rejected the converted configuration' }
+
+          $gui = Start-Process (Join-Path $extracted 'nekobox.exe') -WorkingDirectory $extracted -ArgumentList '-many' -PassThru
+          $childId = $null
+          try {
+            $ready = $false
+            for ($attempt = 0; $attempt -lt 45; $attempt++) {
+              Start-Sleep -Seconds 1
+              $gui.Refresh()
+              if ($gui.HasExited) { throw "The extracted Qt GUI exited early: $($gui.ExitCode)" }
+              $child = Get-CimInstance Win32_Process -Filter "ParentProcessId = $($gui.Id) AND Name = 'nekobox_core.exe'" | Select-Object -First 1
+              if ($child) {
+                $childId = $child.ProcessId
+                $listener = Get-NetTCPConnection -OwningProcess $childId -State Listen -ErrorAction SilentlyContinue |
+                  Where-Object LocalAddress -EQ '127.0.0.1' | Select-Object -First 1
+                if ($listener) {
+                  $probe = [System.Net.Sockets.TcpClient]::new()
+                  try { $probe.Connect('127.0.0.1', $listener.LocalPort); $ready = $true }
+                  finally { $probe.Dispose() }
+                  break
+                }
+              }
+            }
+            if (-not $ready) { throw 'The extracted GUI did not start its local sing-box RPC listener' }
+            Write-Host 'PASS: extracted Qt GUI launched, started one sing-box core, and its loopback RPC port responded.'
+          } finally {
+            if ($childId) { Stop-Process -Id $childId -ErrorAction SilentlyContinue }
+            Stop-Process -Id $gui.Id -ErrorAction SilentlyContinue
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-portable-release-assets
+          path: release-assets/
+          if-no-files-found: error
+
+  publish:
+    needs: portable
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-portable-release-assets
+          path: release-assets
+      - name: Publish the authorized test pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          (cd release-assets && sha256sum --check SHA256SUMS.txt)
+          cat > release-notes.md <<'EOF'
+          Windows 10 / 11 x64 绿色测试版。下载 ZIP，解压到一个新的可写目录，双击 nekobox.exe。请勿覆盖旧版。
+
+          - Qt GUI + 官方 sing-box 1.14.8 单内核。不附带 Xray 或安装器。
+          - CI 在 Windows 上解压 ZIP 并验证了 GUI 启动、单内核进程及本地 RPC，另验了旧配置转换。
+          - 未签名；真实订阅、系统代理和管理员 TUN 仍需实机验收。可使用 SHA256SUMS.txt 核对 ZIP。
+          EOF
+          gh release create "$RELEASE_TAG" "release-assets/$BUNDLE_NAME.zip" release-assets/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --draft \
+            --title "NekoRay $RELEASE_TAG · Windows x64 绿色版" --notes-file release-notes.md
+          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url,isDraft,isPrerelease,assets
+)) {
+            throw 'The extracted runtime did not report official sing-box 1.14.8'
+          }
+          $fixture = Get-Content 'test/generated-legacy-profile.json' -Raw
+          $migrated = $fixture | & $core nekoray-migrate
+          if ($LASTEXITCODE -ne 0) { throw 'Legacy configuration conversion failed on Windows' }
+          $migrated | & $core --disable-color check -c stdin
+          if ($LASTEXITCODE -ne 0) { throw 'The extracted runtime rejected the converted configuration' }
+
+          $gui = Start-Process (Join-Path $extracted 'nekobox.exe') -WorkingDirectory $extracted -ArgumentList '-many' -PassThru
+          $childId = $null
+          try {
+            $ready = $false
+            for ($attempt = 0; $attempt -lt 45; $attempt++) {
+              Start-Sleep -Seconds 1
+              $gui.Refresh()
+              if ($gui.HasExited) { throw "The extracted Qt GUI exited early: $($gui.ExitCode)" }
+              $child = Get-CimInstance Win32_Process -Filter "ParentProcessId = $($gui.Id) AND Name = 'nekobox_core.exe'" | Select-Object -First 1
+              if ($child) {
+                $childId = $child.ProcessId
+                $listener = Get-NetTCPConnection -OwningProcess $childId -State Listen -ErrorAction SilentlyContinue |
+                  Where-Object LocalAddress -EQ '127.0.0.1' | Select-Object -First 1
+                if ($listener) {
+                  $probe = [System.Net.Sockets.TcpClient]::new()
+                  try { $probe.Connect('127.0.0.1', $listener.LocalPort); $ready = $true }
+                  finally { $probe.Dispose() }
+                  break
+                }
+              }
+            }
+            if (-not $ready) { throw 'The extracted GUI did not start its local sing-box RPC listener' }
+            Write-Host 'PASS: extracted Qt GUI launched, started one sing-box core, and its loopback RPC port responded.'
+          } finally {
+            if ($childId) { Stop-Process -Id $childId -ErrorAction SilentlyContinue }
+            Stop-Process -Id $gui.Id -ErrorAction SilentlyContinue
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-portable-release-assets
+          path: release-assets/
+          if-no-files-found: error
+
+  publish:
+    needs: portable
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-portable-release-assets
+          path: release-assets
+      - name: Publish the authorized test pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          (cd release-assets && sha256sum --check SHA256SUMS.txt)
+          cat > release-notes.md <<'EOF'
+          Windows 10 / 11 x64 绿色测试版。下载 ZIP，解压到一个新的可写目录，双击 nekobox.exe。请勿覆盖旧版。
+
+          - Qt GUI + 官方 sing-box 1.14.8 单内核。不附带 Xray 或安装器。
+          - CI 在 Windows 上解压 ZIP 并验证了 GUI 启动、单内核进程及本地 RPC，另验了旧配置转换。
+          - 未签名；真实订阅、系统代理和管理员 TUN 仍需实机验收。可使用 SHA256SUMS.txt 核对 ZIP。
+          EOF
+          gh release create "$RELEASE_TAG" "release-assets/$BUNDLE_NAME.zip" release-assets/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --draft \
+            --title "NekoRay $RELEASE_TAG · Windows x64 绿色版" --notes-file release-notes.md
+          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url,isDraft,isPrerelease,assets
