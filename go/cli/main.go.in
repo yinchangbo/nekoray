@@ -1,0 +1,38 @@
+//go:build !generate_completions
+
+// This file overlays upstream cmd/sing-box/main.go at build time.
+package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+
+	"github.com/sagernet/sing-box/log"
+	"github.com/yinchangbo/nekoray/go/cmd/nekobox_core"
+	"github.com/yinchangbo/nekoray/go/configbridge"
+)
+
+func main() {
+	if len(os.Args) > 1 && os.Args[1] == "nekobox" {
+		nekobox.Run()
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "nekoray-migrate" {
+		data, err := io.ReadAll(os.Stdin)
+		if err == nil {
+			data, err = configbridge.Decode(data)
+		}
+		if err == nil {
+			_, err = os.Stdout.Write(data)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	if err := mainCommand.Execute(); err != nil {
+		log.Fatal(err)
+	}
+}

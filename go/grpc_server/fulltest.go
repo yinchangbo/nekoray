@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
-	"grpc_server/gen"
+	"github.com/yinchangbo/nekoray/go/grpc_server/gen"
 	"io"
 	"log"
 	"math"

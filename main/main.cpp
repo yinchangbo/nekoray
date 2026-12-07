@@ -185,6 +185,7 @@ int main(int argc, char* argv[]) {
             return 0;
     }
     auto isLoaded = NekoGui::dataStore->Load();
+    NekoGui::dataStore->vpn_internal_tun = true;
     if (!isLoaded) {
         NekoGui::dataStore->Save();
     }

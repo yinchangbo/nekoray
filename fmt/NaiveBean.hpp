@@ -26,7 +26,7 @@ namespace NekoGui_fmt {
             _add(new configItem("disable_log", &disable_log, itemType::boolean));
         };
 
-        QString DisplayCoreType() override { return "Naive"; };
+        CoreObjOutboundBuildResult BuildCoreObjSingBox() override;
 
         QString DisplayType() override { return "Naive"; };
 

@@ -154,7 +154,8 @@ DialogBasicSettings::DialogBasicSettings(QWidget *parent)
 
     // Core
 
-    ui->groupBox_core->setTitle(software_core_name);
+    ui->groupBox_core->setTitle(tr("Built-in sing-box"));
+    ui->tabWidget->removeTab(ui->tabWidget->indexOf(ui->tab_6));
     //
     CACHE.extraCore = QString2QJsonObject(NekoGui::dataStore->extraCore->core_map);
     if (!CACHE.extraCore.contains("naive")) CACHE.extraCore.insert("naive", "");

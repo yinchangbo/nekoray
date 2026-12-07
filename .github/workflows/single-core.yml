@@ -1,0 +1,75 @@
+name: Single sing-box core
+
+on:
+  push:
+    branches-ignore: ['fix/reality-mlkem-xray']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        target: [linux, windows]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache: false
+      - name: Build the single runtime with upstream release features
+        env:
+          GOOS: ${{ matrix.target }}
+          GOARCH: amd64
+        run: |
+          ./libs/get_source.sh
+          ./libs/build_go.sh
+      - name: Check schema and desktop RPC to REALITY
+        if: matrix.target == 'linux'
+        run: |
+          set -euo pipefail
+          mkdir -p test-build/rpc
+          (cd go/configbridge && GO111MODULE=off go test)
+          core="$PWD/deployment/linux64/nekobox_core"
+          "$core" version | tee test-build/version.txt
+          grep -F 'sing-box version 1.14.8' test-build/version.txt
+          grep -F 'with_naive_outbound' test-build/version.txt
+          "$core" schema -o test-build/sing-box.schema.json
+          jq -e 'has("$defs") or has("definitions")' test-build/sing-box.schema.json
+          "$core" nekoray-migrate < test/generated-legacy-profile.json > test-build/migrated.json
+          "$core" check -c test-build/migrated.json
+          go build -o test-build/tls-cover test/reality_cover.go
+          curl -fLsS --retry 3 https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-linux-64.zip -o test-build/xray-server.zip
+          echo 'b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82  test-build/xray-server.zip' | sha256sum --check
+          unzip -q test-build/xray-server.zip xray -d test-build
+          python3 -m venv test-build/venv
+          test-build/venv/bin/python -m pip -q install grpcio-tools==1.76.0
+          test-build/venv/bin/python -m grpc_tools.protoc -I go/grpc_server/gen --python_out=test-build/rpc --grpc_python_out=test-build/rpc go/grpc_server/gen/libcore.proto
+          PYTHONPATH=test-build/rpc test-build/venv/bin/python test/reality_single_core.py test-build/xray "$core" test-build/tls-cover
+      - name: Upload runtime only
+        uses: actions/upload-artifact@v4
+        with:
+          name: sing-box-core-${{ matrix.target }}-x64
+          path: deployment/*/nekobox_core*
+
+  qt:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check Qt integration sources
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qtbase5-dev libqt5svg5-dev libqt5x11extras5-dev libyaml-cpp-dev
+          mkdir -p test-build/qt
+          while IFS= read -r u; do
+            uic "$u" -o "test-build/qt/ui_$(basename "$u" .ui).h"
+          done < <(find ui 3rdparty -name '*.ui')
+          g++ -std=c++17 -fPIC -DNKR_NO_GRPC -DNKR_NO_QHOTKEY -DNKR_NO_ZXING -DNKR_VERSION='"ci"' -I. -Itest-build/qt \
+            $(pkg-config --cflags Qt5Widgets Qt5Network Qt5Svg Qt5X11Extras) -fsyntax-only \
+            db/ConfigBuilder.cpp fmt/Bean2CoreObj_box.cpp fmt/Bean2External.cpp fmt/Link2Bean.cpp sub/GroupUpdater.cpp \
+            ui/edit/{dialog_edit_profile,edit_custom,edit_quic}.cpp \
+            ui/{dialog_basic_settings,dialog_vpn_settings,mainwindow,mainwindow_grpc}.cpp main/main.cpp

@@ -1,3 +1,4 @@
+#include "main/CoreConfigTool.hpp"
 #include "./ui_mainwindow.h"
 #include "mainwindow.h"
 
@@ -1202,31 +1203,22 @@ void MainWindow::on_menu_copy_links_nkr_triggered() {
 }
 
 void MainWindow::on_menu_export_config_triggered() {
-    auto ents = get_now_selected_list();
-    if (ents.count() != 1) return;
-    auto ent = ents.first();
-    if (ent->bean->DisplayCoreType() != software_core_name) return;
-
-    auto result = BuildConfig(ent, false, true);
-    QString config_core = QJsonObject2QString(result->coreConfig, false);
-    QApplication::clipboard()->setText(config_core);
-
-    QMessageBox msg(QMessageBox::Information, tr("Config copied"), tr("Config copied"));
-    msg.addButton("Copy core config", QMessageBox::YesRole);
-    msg.addButton("Copy test config", QMessageBox::NoRole);
-    msg.addButton(QMessageBox::Ok);
-    msg.setEscapeButton(QMessageBox::Ok);
-    msg.setDefaultButton(QMessageBox::Ok);
-    auto ret = msg.exec();
-    if (ret == 2) {
-        result = BuildConfig(ent, false, false);
-        config_core = QJsonObject2QString(result->coreConfig, false);
-        QApplication::clipboard()->setText(config_core);
-    } else if (ret == 3) {
-        result = BuildConfig(ent, true, false);
-        config_core = QJsonObject2QString(result->coreConfig, false);
-        QApplication::clipboard()->setText(config_core);
+    const auto selected = get_now_selected_list();
+    if (selected.count() != 1) return;
+    const auto result = BuildConfig(selected.first(), false, true);
+    if (!result->error.isEmpty()) {
+        QMessageBox::warning(this, tr("Export configuration"), result->error);
+        return;
     }
+    QString error;
+    const auto config = NekoGui::RunCoreConfigTool(
+        {"nekoray-migrate"}, result->ConfigPayload(), error);
+    if (!error.isEmpty()) {
+        QMessageBox::warning(this, tr("Export configuration"), error);
+        return;
+    }
+    QApplication::clipboard()->setText(QString::fromUtf8(config));
+    QMessageBox::information(this, tr("Config copied"), tr("Copied the native sing-box configuration."));
 }
 
 void MainWindow::display_qr_link(bool nkrFormat) {

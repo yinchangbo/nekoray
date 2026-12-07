@@ -3,7 +3,7 @@ package grpc_server
 import (
 	"context"
 	"encoding/json"
-	"grpc_server/gen"
+	"github.com/yinchangbo/nekoray/go/grpc_server/gen"
 	"io"
 	"net/http"
 	"os"
@@ -25,7 +25,7 @@ func (s *BaseServer) Update(ctx context.Context, in *gen.UpdateReq) (*gen.Update
 		ctx, cancel := context.WithTimeout(ctx, time.Second*10)
 		defer cancel()
 
-		req, _ := http.NewRequestWithContext(ctx, "GET", "https://api.github.com/repos/MatsuriDayo/nekoray/releases", nil)
+		req, _ := http.NewRequestWithContext(ctx, "GET", "https://api.github.com/repos/yinchangbo/nekoray/releases", nil)
 		resp, err := client.Do(req)
 		if err != nil {
 			ret.Error = err.Error()

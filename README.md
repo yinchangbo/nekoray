@@ -117,3 +117,12 @@ Gui:
 - [zxing-cpp](https://github.com/nu-book/zxing-cpp)
 - [QHotkey](https://github.com/Skycoder42/QHotkey)
 - [AppImageKit](https://github.com/AppImage/AppImageKit)
+
+## 单内核维护分支：sing-box 1.14
+
+- 网络功能由一个 `nekobox_core` 执行。它使用锁定的官方 sing-box 稳定版源码和官方桌面构建功能集；没有 Xray、旧 sing-box 或 Neko 专用 TLS 分叉随包运行。GUI 的本地 RPC 只是一层适配。TUN 固定使用同一个核心进程。
+- **常用节点**继续使用原有编辑器和订阅。VLESS REALITY 链接或 Clash 节点标记 ML-KEM 时使用 Chrome 指纹；`pbk`、`sid`、SNI、UUID 和 flow 保留。旧 GUI 生成的 DNS、路由、TUN、FakeIP 和 GeoIP/Geosite 规则在提交到内核前转换；旧 Geo 规则改用 SagerNet SRS，不再依赖旧的 `.db` 文件。
+- **高级 → 完整 sing-box 配置**可打开或粘贴原生 JSON/JSONC、调用当前内核校验、复制当前内核生成的 JSON Schema。高级配置原样交给上游解析器，不受常用节点面板的字段限制。可配置上游支持的 endpoints、services、网络命名空间及其他高级选项；实际可用性取决于平台、权限和上游构建选项。相对路径按应用工作目录解析，导入文件有相对路径时请改用绝对路径或把资源放在应用配置目录。
+- 以前的自定义 **Extra Core** 不再运行，也不会自动猜测外部程序配置的等价写法。保留原资料，可另建原生 outbound 或完整配置。旧版手写的整份 JSON 请按[上游迁移指南](https://sing-box.sagernet.org/migration/)改好后再导入；自动转换仅针对本项目生成的配置。
+- 维护时要同步修改 `libs/get_source_env.sh` 的版本和 commit，以及 `go/go.mod` 的版本。构建使用官方 `cmd/sing-box`，仅叠加 `go/cli/main.go.in` 以接入桌面 RPC，保留上游 CLI 命令。CI 的 Xray 仅用于提供本地 REALITY 测试服务端，不是构建产物；CI 的 Windows artifact 仅为内核，不是整套 GUI 安装包。
+- 建议先用独立目录和备份资料测试，不要覆盖旧版。新增版本仍应单独验收 Windows GUI、系统代理、管理员 TUN 和真实订阅。

@@ -1,0 +1,21 @@
+{
+  "_nekoray_generated": true,
+  "log": {"level": "warn"},
+  "inbounds": [{"type":"mixed","tag":"mixed-in","listen":"127.0.0.1","listen_port":1080,"sniff":true}],
+  "outbounds": [
+    {"type":"socks","tag":"proxy","server":"127.0.0.1","server_port":1081,"domain_strategy":"AsIs"},
+    {"type":"direct","tag":"direct"},{"type":"direct","tag":"bypass"},
+    {"type":"block","tag":"block"},{"type":"dns","tag":"dns-out"}
+  ],
+  "dns": {
+    "servers": [
+      {"tag":"dns-remote","address":"https://dns.google/dns-query","detour":"proxy","address_resolver":"dns-local"},
+      {"tag":"dns-direct","address":"https://doh.pub/dns-query","detour":"direct","address_resolver":"dns-local"},
+      {"tag":"dns-block","address":"rcode://success"},{"tag":"dns-local","address":"local","detour":"direct"}
+    ],
+    "rules":[{"outbound":"any","server":"dns-direct"},{"query_type":[32,33],"server":"dns-block"}],
+    "independent_cache": true
+  },
+  "route": {"final":"proxy","geoip":{"path":"old.db"},"geosite":{"path":"old.db"},
+    "rules":[{"protocol":"dns","outbound":"dns-out"},{"domain_suffix":["test"],"outbound":"block"}]}
+}

@@ -76,6 +76,10 @@ namespace NekoGui_fmt {
         stream->reality_sid = GetQueryValue(query, "sid", "");
         stream->reality_spx = GetQueryValue(query, "spx", "");
         stream->utlsFingerprint = GetQueryValue(query, "fp", "");
+        auto mlkem = GetQueryValue(query, "support-x25519mlkem768").toLower();
+        if (!stream->reality_pbk.isEmpty() && (mlkem == "true" || mlkem == "1")) {
+            stream->utlsFingerprint = "chrome";
+        }
         if (stream->utlsFingerprint.isEmpty()) {
             stream->utlsFingerprint = NekoGui::dataStore->utlsFingerprint;
         }

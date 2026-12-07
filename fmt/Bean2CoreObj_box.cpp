@@ -5,7 +5,7 @@ namespace NekoGui_fmt {
     void V2rayStreamSettings::BuildStreamSettingsSingBox(QJsonObject *outbound) {
         // https://sing-box.sagernet.org/configuration/shared/v2ray-transport
 
-        if (network != "tcp") {
+        if (network != "tcp" && network != "raw") {
             QJsonObject transport{{"type", network}};
             if (network == "ws") {
                 if (!host.isEmpty()) transport["headers"] = QJsonObject{{"Host", host}};
@@ -62,7 +62,7 @@ namespace NekoGui_fmt {
                     {"public_key", reality_pbk},
                     {"short_id", reality_sid.split(",")[0]},
                 };
-                if (fp.isEmpty()) fp = "random";
+                if (fp.isEmpty() || fp == "random") fp = "chrome";
             }
             if (!fp.isEmpty()) {
                 tls["utls"] = QJsonObject{
@@ -169,6 +169,33 @@ namespace NekoGui_fmt {
 
         stream->BuildStreamSettingsSingBox(&outbound);
         result.outbound = outbound;
+        return result;
+    }
+
+    CoreObjOutboundBuildResult NaiveBean::BuildCoreObjSingBox() {
+        CoreObjOutboundBuildResult result;
+        if (protocol != "https" && protocol != "quic") {
+            result.error = QObject::tr("Native Naive requires HTTPS or QUIC.");
+            return result;
+        }
+        QJsonObject tls{{"enabled", true}};
+        if (!sni.isEmpty()) tls["server_name"] = sni;
+        if (!certificate.isEmpty()) tls["certificate"] = certificate;
+        QJsonObject headers;
+        for (const auto &line : extra_headers.split('\n', Qt::SkipEmptyParts)) {
+            auto colon = line.indexOf(':');
+            if (colon <= 0) {
+                result.error = QObject::tr("Naive extra headers must be in Name: Value format.");
+                return result;
+            }
+            headers[line.left(colon).trimmed()] = line.mid(colon + 1).trimmed();
+        }
+        result.outbound = QJsonObject{
+            {"type", "naive"}, {"server", serverAddress}, {"server_port", serverPort},
+            {"username", username}, {"password", password}, {"tls", tls},
+            {"quic", protocol == "quic"}, {"extra_headers", headers},
+        };
+        if (insecure_concurrency > 0) result.outbound["insecure_concurrency"] = insecure_concurrency;
         return result;
     }
 

@@ -68,6 +68,10 @@ namespace NekoGui {
         }
     }
 
+    QByteArray BuildConfigResult::ConfigPayload() const {
+        return nativeConfig.isEmpty() ? QJsonObject2QString(coreConfig, false).toUtf8() : nativeConfig;
+    }
+
     // Common
 
     std::shared_ptr<BuildConfigResult> BuildConfig(const std::shared_ptr<ProxyEntity> &ent, bool forTest, bool forExport) {
@@ -80,9 +84,12 @@ namespace NekoGui {
 
         auto customBean = dynamic_cast<NekoGui_fmt::CustomBean *>(ent->bean.get());
         if (customBean != nullptr && customBean->core == "internal-full") {
-            result->coreConfig = QString2QJsonObject(customBean->config_simple);
+            result->nativeConfig = customBean->config_simple.toUtf8();
+            if (result->nativeConfig.trimmed().isEmpty()) result->error = QObject::tr("The native sing-box configuration is empty.");
+            return result;
         } else {
             BuildConfigSingBox(status);
+            result->coreConfig["_nekoray_generated"] = true;
         }
 
         // apply custom config
@@ -239,8 +246,8 @@ namespace NekoGui {
             auto ext_mapping_port = 0;
             auto ext_socks_port = 0;
             auto thisExternalStat = ent->bean->NeedExternal(isFirstProfile);
-            if (thisExternalStat < 0) {
-                status->result->error = "This configuration cannot be set automatically, please try another.";
+            if (thisExternalStat != 0) {
+                status->result->error = QObject::tr("External core profiles cannot run in single-core mode. Convert this profile to a native sing-box outbound or full configuration.");
                 return {};
             }
 
@@ -693,12 +700,6 @@ namespace NekoGui {
             }
         }
 
-        // geopath
-        auto geoip = FindCoreAsset("geoip.db");
-        auto geosite = FindCoreAsset("geosite.db");
-        if (geoip.isEmpty()) status->result->error = +"geoip.db not found";
-        if (geosite.isEmpty()) status->result->error = +"geosite.db not found";
-
         // final add routing rule
         auto routingRules = QString2QJsonObject(dataStore->routing->custom)["rules"].toArray();
         if (status->forTest) routingRules = {};
@@ -706,19 +707,8 @@ namespace NekoGui {
         QJSONARRAY_ADD(routingRules, status->routingRules)
         auto routeObj = QJsonObject{
             {"rules", routingRules},
-            {"auto_detect_interface", dataStore->spmode_vpn}, // TODO force enable?
-            {
-                "geoip",
-                QJsonObject{
-                    {"path", geoip},
-                },
-            },
-            {
-                "geosite",
-                QJsonObject{
-                    {"path", geosite},
-                },
-            }};
+            {"auto_detect_interface", dataStore->spmode_vpn},
+        };
         if (!status->forTest) routeObj["final"] = dataStore->routing->def_outbound;
         if (status->forExport) {
             routeObj.remove("geoip");

@@ -6,9 +6,14 @@
 #include "fmt/Preset.hpp"
 #include "db/ConfigBuilder.hpp"
 #include "db/Database.hpp"
+#include "main/CoreConfigTool.hpp"
 
 #include <QMessageBox>
 #include <QClipboard>
+#include <QFile>
+#include <QFileDialog>
+#include <QPushButton>
+#include <QJsonDocument>
 
 EditCustom::EditCustom(QWidget *parent) : QWidget(parent), ui(new Ui::EditCustom) {
     ui->setupUi(this);
@@ -89,42 +94,69 @@ void EditCustom::onStart(std::shared_ptr<NekoGui::ProxyEntity> _ent) {
         ui->w_ext2->hide();
     }
 
-    // Preview
-    connect(ui->preview, &QPushButton::clicked, this, [=] {
-        // CustomBean::BuildExternal
-        QStringList th;
-        auto mapping_port = ui->mapping_port->text().toInt();
-        auto socks_port = ui->socks_port->text().toInt();
-        th << "%mapping_port% => " + (mapping_port <= 0 ? "Random" : Int2String(mapping_port));
-        th << "%socks_port% => " + (socks_port <= 0 ? "Random" : Int2String(socks_port));
-        th << "%server_addr% => " + get_edit_text_serverAddress();
-        th << "%server_port% => " + get_edit_text_serverPort();
-        MessageBoxInfo(tr("Preview replace"), th.join("\n"));
-        // EditCustom::onEnd
-        auto tmpEnt = NekoGui::ProfileManager::NewProxyEntity("custom");
-        auto bean = tmpEnt->CustomBean();
-        SAVE_CUSTOM_BEAN
-        // 补充
-        bean->serverAddress = get_edit_text_serverAddress();
-        bean->serverPort = get_edit_text_serverPort().toInt();
-        if (bean->core.isEmpty()) return;
-        //
-        auto result = NekoGui::BuildConfig(tmpEnt, false, false);
-        if (!result->error.isEmpty()) {
-            MessageBoxInfo(software_name, result->error);
-            return;
-        }
-        for (const auto &extR: result->extRs) {
-            auto command = QStringList{extR->program};
-            command += extR->arguments;
-            auto btn = QMessageBox::information(this, tr("Preview config"),
-                                                QStringLiteral("Command: %1\n\n%2").arg(QStringList2Command(command), extR->config_export),
-                                                "OK", "Copy", "", 0, 0);
-            if (btn == 1) {
-                QApplication::clipboard()->setText(extR->config_export);
+    // Native profiles are checked by the exact installed core, via stdin.
+    const bool fullConfig = preset_core == "internal-full";
+    const bool nativeConfig = fullConfig || preset_core == "internal";
+    if (!nativeConfig) {
+        ui->preview->hide();
+        ui->core_l->setText(tr("Legacy external configuration (not runnable in single-core mode)"));
+        return;
+    }
+
+    ui->preview->setText(tr("Validate with sing-box"));
+    connect(ui->preview, &QPushButton::clicked, this, [this, fullConfig] {
+        QString error;
+        auto input = ui->config_simple->toPlainText().toUtf8();
+        if (!fullConfig) {
+            QJsonParseError parse;
+            auto json = QJsonDocument::fromJson(input, &parse);
+            if (!json.isObject()) {
+                QMessageBox::warning(this, tr("Invalid outbound"), parse.errorString());
+                return;
             }
+            auto outbound = json.object();
+            if (!outbound.contains("tag")) outbound["tag"] = "preview";
+            const QJsonObject config{
+                {"outbounds", QJsonArray{outbound}},
+                {"dns", QJsonObject{{"servers", QJsonArray{QJsonObject{{"type", "local"}, {"tag", "local"}}}}}},
+                {"route", QJsonObject{{"default_domain_resolver", "local"}}},
+            };
+            input = QJsonDocument(config).toJson(QJsonDocument::Compact);
+        }
+        NekoGui::RunCoreConfigTool({"--disable-color", "check", "-c", "stdin"}, input, error);
+        if (error.isEmpty()) {
+            QMessageBox::information(this, tr("sing-box"), tr("Configuration accepted by the installed core."));
+        } else {
+            QMessageBox::warning(this, tr("Configuration check"), error);
         }
     });
+    if (fullConfig) {
+        auto open = new QPushButton(tr("Open JSON…"), this);
+        ui->horizontalLayout->addWidget(open);
+        connect(open, &QPushButton::clicked, this, [this] {
+            auto path = QFileDialog::getOpenFileName(this, tr("Open sing-box configuration"), {}, tr("JSON (*.json *.jsonc);;All files (*)"));
+            if (path.isEmpty()) return;
+            QFile file(path);
+            if (!file.open(QIODevice::ReadOnly)) {
+                QMessageBox::warning(this, tr("Open configuration"), file.errorString());
+                return;
+            }
+            // Keep the source file intact. Imports become editable profile text.
+            ui->config_simple->setPlainText(QString::fromUtf8(file.readAll()));
+        });
+        auto schema = new QPushButton(tr("Copy core schema"), this);
+        ui->horizontalLayout->addWidget(schema);
+        connect(schema, &QPushButton::clicked, this, [this] {
+            QString error;
+            auto output = NekoGui::RunCoreConfigTool({"schema"}, {}, error);
+            if (!error.isEmpty()) {
+                QMessageBox::warning(this, tr("Core schema"), error);
+                return;
+            }
+            QApplication::clipboard()->setText(QString::fromUtf8(output));
+            QMessageBox::information(this, tr("Core schema"), tr("The installed core's JSON schema was copied."));
+        });
+    }
 }
 
 bool EditCustom::onEnd() {

@@ -25,39 +25,9 @@ namespace NekoGui_fmt {
     // 1: Mapping External
     // 2: Direct External
 
-    int NaiveBean::NeedExternal(bool isFirstProfile) {
-        if (isFirstProfile) {
-            if (NekoGui::dataStore->spmode_vpn) {
-                return 1;
-            }
-            return 2;
-        }
-        return 1;
-    }
+    int NaiveBean::NeedExternal(bool) { return 0; }
 
-    int QUICBean::NeedExternal(bool isFirstProfile) {
-        auto extCore = [=] {
-            if (isFirstProfile) {
-                if (NekoGui::dataStore->spmode_vpn && hopPort.trimmed().isEmpty()) {
-                    return 1;
-                }
-                return 2;
-            } else {
-                if (!hopPort.trimmed().isEmpty()) {
-                    return -1;
-                }
-            }
-            return 1;
-        };
-
-        if (!forceExternal) {
-            // sing-box support
-            return 0;
-        } else {
-            // external core support
-            return extCore();
-        }
-    }
+    int QUICBean::NeedExternal(bool) { return 0; }
 
     int CustomBean::NeedExternal(bool isFirstProfile) {
         if (core == "internal" || core == "internal-full") return 0;

@@ -1,152 +1,91 @@
-package main
+package nekobox
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"github.com/yinchangbo/nekoray/go/grpc_server"
+	"github.com/yinchangbo/nekoray/go/grpc_server/gen"
 
-	"grpc_server"
-	"grpc_server/gen"
-
-	"github.com/matsuridayo/libneko/neko_common"
-	"github.com/matsuridayo/libneko/neko_log"
 	"github.com/matsuridayo/libneko/speedtest"
-	box "github.com/sagernet/sing-box"
-	"github.com/sagernet/sing-box/boxapi"
-	boxmain "github.com/sagernet/sing-box/cmd/sing-box"
-
-	"log"
-
-	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing-box/experimental/v2rayapi"
 )
 
 type server struct {
 	grpc_server.BaseServer
 }
 
-func (s *server) Start(ctx context.Context, in *gen.LoadConfigReq) (out *gen.ErrorResp, _ error) {
-	var err error
-
-	defer func() {
-		out = &gen.ErrorResp{}
-		if err != nil {
-			out.Error = err.Error()
-			instance = nil
-		}
-	}()
-
-	if neko_common.Debug {
-		log.Println("Start:", in.CoreConfig)
+func (s *server) Start(_ context.Context, in *gen.LoadConfigReq) (*gen.ErrorResp, error) {
+	running.Lock()
+	defer running.Unlock()
+	if running.core != nil {
+		return &gen.ErrorResp{Error: "instance already started"}, nil
 	}
-
-	if instance != nil {
-		err = errors.New("instance already started")
-		return
+	i, err := createCore([]byte(in.CoreConfig), in.StatsOutbounds)
+	if err != nil {
+		return &gen.ErrorResp{Error: err.Error()}, nil
 	}
-
-	instance, instance_cancel, err = boxmain.Create([]byte(in.CoreConfig))
-
-	if instance != nil {
-		// Logger
-		instance.SetLogWritter(neko_log.LogWriter)
-		// V2ray Service
-		if in.StatsOutbounds != nil {
-			instance.Router().SetV2RayServer(boxapi.NewSbV2rayServer(option.V2RayStatsServiceOptions{
-				Enabled:   true,
-				Outbounds: in.StatsOutbounds,
-			}))
-		}
-	}
-
-	return
+	running.core = i
+	return &gen.ErrorResp{}, nil
 }
 
-func (s *server) Stop(ctx context.Context, in *gen.EmptyReq) (out *gen.ErrorResp, _ error) {
-	var err error
-
-	defer func() {
-		out = &gen.ErrorResp{}
-		if err != nil {
-			out.Error = err.Error()
+func (s *server) Stop(_ context.Context, _ *gen.EmptyReq) (*gen.ErrorResp, error) {
+	running.Lock()
+	defer running.Unlock()
+	if i := running.core; i != nil {
+		running.core = nil
+		if err := i.close(); err != nil {
+			return &gen.ErrorResp{Error: err.Error()}, nil
 		}
-	}()
-
-	if instance == nil {
-		return
 	}
-
-	instance_cancel()
-	instance.Close()
-
-	instance = nil
-
-	return
+	return &gen.ErrorResp{}, nil
 }
 
 func (s *server) Test(ctx context.Context, in *gen.TestReq) (out *gen.TestResp, _ error) {
+	out = &gen.TestResp{}
 	var err error
-	out = &gen.TestResp{Ms: 0}
-
 	defer func() {
 		if err != nil {
 			out.Error = err.Error()
 		}
 	}()
-
-	if in.Mode == gen.TestMode_UrlTest {
-		var i *box.Box
-		var cancel context.CancelFunc
+	switch in.Mode {
+	case gen.TestMode_TcpPing:
+		out.Ms, err = speedtest.TcpPing(in.Address, in.Timeout)
+	case gen.TestMode_UrlTest, gen.TestMode_FullTest:
+		i := current()
 		if in.Config != nil {
-			// Test instance
-			i, cancel, err = boxmain.Create([]byte(in.Config.CoreConfig))
-			if i != nil {
-				defer i.Close()
-				defer cancel()
-			}
+			i, err = createCore([]byte(in.Config.CoreConfig), nil)
 			if err != nil {
 				return
 			}
-		} else {
-			// Test running instance
-			i = instance
-			if i == nil {
-				return
-			}
+			defer i.close()
 		}
-		// Latency
-		out.Ms, err = speedtest.UrlTest(boxapi.CreateProxyHttpClient(i), in.Url, in.Timeout, speedtest.UrlTestStandard_RTT)
-	} else if in.Mode == gen.TestMode_TcpPing {
-		out.Ms, err = speedtest.TcpPing(in.Address, in.Timeout)
-	} else if in.Mode == gen.TestMode_FullTest {
-		i, cancel, err := boxmain.Create([]byte(in.Config.CoreConfig))
-		if i != nil {
-			defer i.Close()
-			defer cancel()
-		}
-		if err != nil {
+		if i == nil {
+			err = fmt.Errorf("no running core")
 			return
 		}
-		return grpc_server.DoFullTest(ctx, in, i)
+		if in.Mode == gen.TestMode_FullTest {
+			return grpc_server.DoFullTest(ctx, in, i)
+		}
+		out.Ms, err = speedtest.UrlTest(proxyHTTPClient(i), in.Url, in.Timeout, speedtest.UrlTestStandard_RTT)
 	}
-
 	return
 }
 
-func (s *server) QueryStats(ctx context.Context, in *gen.QueryStatsReq) (out *gen.QueryStatsResp, _ error) {
-	out = &gen.QueryStatsResp{}
-
-	if instance != nil {
-		if ss, ok := instance.Router().V2RayServer().(*boxapi.SbV2rayServer); ok {
-			out.Traffic = ss.QueryStats(fmt.Sprintf("outbound>>>%s>>>traffic>>>%s", in.Tag, in.Direct))
+func (s *server) QueryStats(ctx context.Context, in *gen.QueryStatsReq) (*gen.QueryStatsResp, error) {
+	out := &gen.QueryStatsResp{}
+	if i := current(); i != nil && i.stats != nil {
+		stat, err := i.stats.GetStats(ctx, &v2rayapi.GetStatsRequest{
+			Name:   fmt.Sprintf("outbound>>>%s>>>traffic>>>%s", in.Tag, in.Direct),
+			Reset_: true,
+		})
+		if err == nil {
+			out.Traffic = stat.GetStat().GetValue()
 		}
 	}
-
-	return
+	return out, nil
 }
 
-func (s *server) ListConnections(ctx context.Context, in *gen.EmptyReq) (*gen.ListConnectionsResp, error) {
-	out := &gen.ListConnectionsResp{
-		// TODO upstream api
-	}
-	return out, nil
+func (s *server) ListConnections(context.Context, *gen.EmptyReq) (*gen.ListConnectionsResp, error) {
+	return &gen.ListConnectionsResp{}, nil
 }

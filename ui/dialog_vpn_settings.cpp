@@ -20,7 +20,8 @@ DialogVPNSettings::DialogVPNSettings(QWidget *parent) : QDialog(parent), ui(new 
     ui->hide_console->setVisible(false);
 #endif
     ui->strict_route->setChecked(NekoGui::dataStore->vpn_strict_route);
-    ui->single_core->setChecked(NekoGui::dataStore->vpn_internal_tun);
+    ui->single_core->hide();
+    ui->hide_console->hide();
     //
     D_LOAD_STRING_PLAIN(vpn_rule_cidr)
     D_LOAD_STRING_PLAIN(vpn_rule_process)
@@ -52,18 +53,13 @@ void DialogVPNSettings::accept() {
     NekoGui::dataStore->vpn_hide_console = ui->hide_console->isChecked();
     NekoGui::dataStore->vpn_strict_route = ui->strict_route->isChecked();
     NekoGui::dataStore->vpn_rule_white = ui->whitelist_mode->isChecked();
-    bool isInternalChanged = NekoGui::dataStore->vpn_internal_tun != ui->single_core->isChecked();
-    NekoGui::dataStore->vpn_internal_tun = ui->single_core->isChecked();
+    NekoGui::dataStore->vpn_internal_tun = true;
     //
     D_SAVE_STRING_PLAIN(vpn_rule_cidr)
     D_SAVE_STRING_PLAIN(vpn_rule_process)
     //
     QStringList msg{"UpdateDataStore"};
-    if (isInternalChanged) {
-        msg << "NeedRestart";
-    } else {
-        msg << "VPNChanged";
-    }
+    msg << "VPNChanged";
     MW_dialog_message("", msg.join(","));
     QDialog::accept();
 }
